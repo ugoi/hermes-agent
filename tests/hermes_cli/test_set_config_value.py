@@ -112,6 +112,15 @@ class TestConfigYamlRouting:
         assert "not a recognized config key" not in capsys.readouterr().out
         assert "script_timeout_seconds: 600" in _read_config(_isolated_hermes_home)
 
+    def test_global_reasoning_effort_is_recognized(self, _isolated_hermes_home, capsys):
+        """The global reasoning setting must not be mistaken for its override sibling."""
+        set_config_value("agent.reasoning_effort", "high")
+
+        output = capsys.readouterr().out
+        assert "not a recognized config key" not in output
+        assert "Did you mean: agent.reasoning_overrides" not in output
+        assert "reasoning_effort: high" in _read_config(_isolated_hermes_home)
+
     def test_memory_nudge_interval_is_recognized(self, _isolated_hermes_home, capsys):
         """The documented background-memory review interval is runtime config."""
         set_config_value("memory.nudge_interval", "0")
