@@ -88,7 +88,6 @@ def _strip_quotes(command: str) -> str:
 
 _LONG_LIVED_FOREGROUND_PATTERNS = tuple(re.compile(p, re.IGNORECASE) for p in (
     r"\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:dev|start|serve|watch)\b",
-    r"\bdocker\s+compose\s+up\b",
     r"\bnext\s+dev\b",
     r"\bvite(?:\s|$)",
     r"\bnodemon\b",
@@ -96,6 +95,20 @@ _LONG_LIVED_FOREGROUND_PATTERNS = tuple(re.compile(p, re.IGNORECASE) for p in (
     r"\bgunicorn\b",
     r"\bpython(?:3)?\s+-m\s+http\.server\b",
 ))
+
+_DOCKER_COMPOSE_UP_RE = re.compile(r"\bdocker\s+compose\s+up\b", re.IGNORECASE)
+_DOCKER_COMPOSE_DETACH_RE = re.compile(r"(?:^|\s)(?:-d|--detach)(?=\s|$)", re.IGNORECASE)
+_SHELL_COMMAND_SEPARATOR_RE = re.compile(r"&&|\|\||[;|\n]")
+
+
+def _has_attached_docker_compose_up(command: str) -> bool:
+    """Return True when any Compose up invocation runs in attached mode."""
+    for match in _DOCKER_COMPOSE_UP_RE.finditer(command):
+        trailing_segment = _SHELL_COMMAND_SEPARATOR_RE.split(command[match.end():], maxsplit=1)[0]
+        if _DOCKER_COMPOSE_DETACH_RE.search(trailing_segment) is None:
+            return True
+    return False
+
 
 # Ordered (predicate on the unquoted command, guidance) — first hit wins.
 _FOREGROUND_GUIDANCE = (
@@ -113,7 +126,7 @@ _FOREGROUND_GUIDANCE = (
         "for bounded jobs — then run health checks and tests in follow-up terminal calls.",
     ),
     (
-        lambda s: any(p.search(s) for p in _LONG_LIVED_FOREGROUND_PATTERNS),
+        lambda s: _has_attached_docker_compose_up(s) or any(p.search(s) for p in _LONG_LIVED_FOREGROUND_PATTERNS),
         "This foreground command appears to start a long-lived server/watch process. "
         "Run it with background=true, verify readiness (health endpoint/log signal), "
         "then execute tests in a separate command.",
