@@ -97,15 +97,46 @@ _LONG_LIVED_FOREGROUND_PATTERNS = tuple(re.compile(p, re.IGNORECASE) for p in (
 ))
 
 _DOCKER_COMPOSE_UP_RE = re.compile(r"\bdocker\s+compose\s+up\b", re.IGNORECASE)
-_DOCKER_COMPOSE_DETACH_RE = re.compile(r"(?:^|\s)(?:-d|--detach)(?=\s|$)", re.IGNORECASE)
-_SHELL_COMMAND_SEPARATOR_RE = re.compile(r"&&|\|\||[;|\n]")
+_SHELL_COMMAND_SEPARATOR_RE = re.compile(r"[;&|\n)]")
+_COMPOSE_AMBIGUOUS_ARGUMENT_RE = re.compile(r"[<>\"'`$#\\{}*?\[(]")
+# Only known valueless options may leave the next token available as a flag.
+# Unknown options conservatively own their next word (e.g. --env-file -d).
+_DOCKER_COMPOSE_UP_BOOL_OPTIONS = frozenset({
+    "--abort-on-container-exit", "--abort-on-container-failure", "--always-recreate-deps",
+    "--attach-dependencies", "--build", "--force-recreate", "--menu", "--no-build",
+    "--no-color", "--no-deps", "--no-log-prefix", "--no-recreate", "--no-start",
+    "--quiet-build", "--quiet-pull", "--remove-orphans", "--renew-anon-volumes",
+    "--timestamps", "--wait", "--watch", "--yes", "-V", "-w", "-y",
+})
 
 
 def _has_attached_docker_compose_up(command: str) -> bool:
     """Return True when any Compose up invocation runs in attached mode."""
     for match in _DOCKER_COMPOSE_UP_RE.finditer(command):
         trailing_segment = _SHELL_COMMAND_SEPARATOR_RE.split(command[match.end():], maxsplit=1)[0]
-        if _DOCKER_COMPOSE_DETACH_RE.search(trailing_segment) is None:
+        # The caller masks quoted text, which can hide a later --detach=false.
+        # Redirections/expansions are not argv boundaries: keep the old guidance
+        # unless this is an unambiguous, literal argument list.
+        if _COMPOSE_AMBIGUOUS_ARGUMENT_RE.search(trailing_segment):
+            return True
+        try:
+            args = shlex.split(trailing_segment)
+        except ValueError:
+            return True
+        detached, skip_value = False, False
+        for arg in args:
+            if skip_value:
+                skip_value = False
+                continue
+            if arg == "--":
+                break
+            option, equals, value = arg.partition("=")
+            if option in {"-d", "--detach"}:
+                # Repeated boolean flags follow Compose/pflag's last-value-wins rule.
+                detached = not equals or value.lower() in {"1", "t", "true"}
+            elif arg.startswith("-") and not equals and option not in _DOCKER_COMPOSE_UP_BOOL_OPTIONS:
+                skip_value = True
+        if not detached:
             return True
     return False
 
@@ -126,7 +157,8 @@ _FOREGROUND_GUIDANCE = (
         "for bounded jobs — then run health checks and tests in follow-up terminal calls.",
     ),
     (
-        lambda s: _has_attached_docker_compose_up(s) or any(p.search(s) for p in _LONG_LIVED_FOREGROUND_PATTERNS),
+        lambda s: _has_attached_docker_compose_up(s)
+        or any(p.search(s) for p in _LONG_LIVED_FOREGROUND_PATTERNS),
         "This foreground command appears to start a long-lived server/watch process. "
         "Run it with background=true, verify readiness (health endpoint/log signal), "
         "then execute tests in a separate command.",
