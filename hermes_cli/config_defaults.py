@@ -240,12 +240,7 @@ DEFAULT_CONFIG = {
         "image_input_mode": "auto",
         "disabled_toolsets": [],
 
-        # Global reasoning effort applied to every model unless a per-model
-        # override in ``reasoning_overrides`` (below) matches.  Valid levels:
-        # none|minimal|low|medium|high|xhigh|max|ultra.  Empty string means
-        # "unset" — the provider default is used (matching every other
-        # reasoning_effort leaf in DEFAULT_CONFIG).  Read by
-        # hermes_constants.resolve_reasoning_config().
+        # Global effort when no per-model override matches; "" preserves runtime defaults.
         "reasoning_effort": "",
         # Model name (any reasonable spelling) -> effort level; overrides agent.reasoning_effort
         # when the current model matches. Edit in config.yaml (no CLI support: dots in keys).
