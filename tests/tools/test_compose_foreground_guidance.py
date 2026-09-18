@@ -23,6 +23,7 @@ from tools.terminal_tool_guards import _foreground_background_guidance
     ("docker compose up -d --detach=false api", False),
     ("docker compose up --no-attach -d api", False),
     ("docker compose up --env-file -d api", False),
+    ("docker compose up -d --compatibility --detach=false api", False),
     ("docker compose up --no-attach=-d api", False),
     ("docker compose up -- api -d", False),
     ("docker compose up api > -d", False),

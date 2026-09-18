@@ -99,14 +99,18 @@ _LONG_LIVED_FOREGROUND_PATTERNS = tuple(re.compile(p, re.IGNORECASE) for p in (
 _DOCKER_COMPOSE_UP_RE = re.compile(r"\bdocker\s+compose\s+up\b", re.IGNORECASE)
 _SHELL_COMMAND_SEPARATOR_RE = re.compile(r"[;&|\n)]")
 _COMPOSE_AMBIGUOUS_ARGUMENT_RE = re.compile(r"[<>\"'`$#\\{}*?\[(]")
-# Only known valueless options may leave the next token available as a flag.
-# Unknown options conservatively own their next word (e.g. --env-file -d).
+# Option arity matters: --no-attach -d consumes -d as a service name.
+# Unknown options keep the old guidance rather than guessing their arity.
 _DOCKER_COMPOSE_UP_BOOL_OPTIONS = frozenset({
     "--abort-on-container-exit", "--abort-on-container-failure", "--always-recreate-deps",
     "--attach-dependencies", "--build", "--force-recreate", "--menu", "--no-build",
     "--no-color", "--no-deps", "--no-log-prefix", "--no-recreate", "--no-start",
     "--quiet-build", "--quiet-pull", "--remove-orphans", "--renew-anon-volumes",
     "--timestamps", "--wait", "--watch", "--yes", "-V", "-w", "-y",
+})
+_DOCKER_COMPOSE_UP_VALUE_OPTIONS = frozenset({
+    "--attach", "--no-attach", "--exit-code-from", "--pull", "--scale", "--timeout",
+    "-t", "--wait-timeout", "--env-file",
 })
 
 
@@ -134,8 +138,10 @@ def _has_attached_docker_compose_up(command: str) -> bool:
             if option in {"-d", "--detach"}:
                 # Repeated boolean flags follow Compose/pflag's last-value-wins rule.
                 detached = not equals or value.lower() in {"1", "t", "true"}
-            elif arg.startswith("-") and not equals and option not in _DOCKER_COMPOSE_UP_BOOL_OPTIONS:
-                skip_value = True
+            elif option in _DOCKER_COMPOSE_UP_VALUE_OPTIONS:
+                skip_value = not equals
+            elif arg.startswith("-") and option not in _DOCKER_COMPOSE_UP_BOOL_OPTIONS:
+                return True
         if not detached:
             return True
     return False
